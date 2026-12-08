@@ -1,6 +1,8 @@
 # 本地草稿与个人数据（不要提交）
 subscriptions.json
 .panel_token
+panel_settings.json
+panel.log
 phone-access.png
 preview/
 *.local.json

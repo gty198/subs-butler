@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>订阅管家</title>
+<meta name="theme-color" content="#0b0e14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="订阅管家">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{
+  --bg:#0b0e14; --panel:#141926; --panel2:#1b2233; --line:#243049;
+  --tx:#e8edf7; --dim:#8a97b1; --accent:#5b8cff; --good:#2ed573;
+  --warn:#ffb84d; --bad:#ff5f6d; --radius:14px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#1a2440 0%,var(--bg) 55%);
+  color:var(--tx);font:14px/1.5 -apple-system,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+  padding:22px 22px 60px;min-height:100vh}
+h1{font-size:20px;margin:0;letter-spacing:.5px}
+.wrap{max-width:1100px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;
+  margin-bottom:18px}
+.meta{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+.meta code{background:#0e1421;border:1px solid var(--line);padding:1px 6px;border-radius:6px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{cursor:pointer;font:inherit;color:var(--tx);background:var(--panel2);
+  border:1px solid var(--line);border-radius:9px;padding:7px 12px;transition:.15s}
+button:hover{border-color:#3a4c74;transform:translateY(-1px)}
+button.primary{background:linear-gradient(180deg,#5b8cff,#3f6fe6);border-color:#4b7bf0;font-weight:600}
+button.danger:hover{border-color:var(--bad);color:var(--bad)}
+button.small{padding:5px 9px;font-size:12px;border-radius:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.kpi .k{color:var(--dim);font-size:12px;margin-bottom:6px}
+.kpi .v{font-size:22px;font-weight:700;letter-spacing:.3px}
+.kpi.warn .v{color:var(--warn)} .kpi.bad .v{color:var(--bad)} .kpi.good .v{color:var(--good)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tab{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;
+  color:var(--dim);font-size:13px}
+.tab.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.list{display:flex;flex-direction:column;gap:10px}
+.row{display:grid;grid-template-columns:minmax(180px,1.6fr) minmax(120px,1fr) minmax(150px,1.2fr) auto;
+  gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);
+  border-left:3px solid var(--line);border-radius:var(--radius);padding:13px 15px}
+.row.over{border-left-color:var(--bad)} .row.soon{border-left-color:var(--warn)}
+.row.ok{border-left-color:var(--good)} .row.off{opacity:.5;border-left-color:#3a4560}
+.name{font-weight:600;font-size:15px}
+.tags{margin-top:4px;display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.tag.manual{color:var(--warn);border-color:#4a3a1c}
+.sub{color:var(--dim);font-size:12px;margin-top:3px;white-space:pre-wrap;word-break:break-word}
+.manage{display:inline-block;margin-top:6px;font-size:12px;color:var(--accent);text-decoration:none}
+.manage:hover{text-decoration:underline}
+.price b{font-size:16px} .price span{color:var(--dim);font-size:12px}
+.price em{display:block;color:var(--dim);font-size:11px;font-style:normal;margin-top:2px}
+.due .date{font-variant-numeric:tabular-nums;font-size:13px}
+.pill{display:inline-block;margin-top:5px;font-size:12px;padding:2px 8px;border-radius:999px}
+.pill.over{background:rgba(255,95,109,.15);color:var(--bad)}
+.pill.soon{background:rgba(255,184,77,.15);color:var(--warn)}
+.pill.ok{background:rgba(46,213,115,.13);color:var(--good)}
+.bar{height:4px;background:#0d1320;border-radius:999px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.row.over .bar i{background:var(--bad)} .row.soon .bar i{background:var(--warn)}
+.ops{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.empty{background:var(--panel);border:1px dashed var(--line);border-radius:var(--radius);
+  padding:40px;text-align:center;color:var(--dim)}
+.empty h3{color:var(--tx);margin:0 0 6px}
+footer{margin-top:22px;color:var(--dim);font-size:12px;text-align:center;line-height:1.9}
+.modal{position:fixed;inset:0;background:rgba(4,7,13,.72);display:none;align-items:center;
+  justify-content:center;padding:18px;z-index:20}
+.modal.show{display:flex}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  padding:20px;width:100%;max-width:520px;max-height:88vh;overflow:auto}
+.card h2{margin:0 0 14px;font-size:17px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:block;font-size:12px;color:var(--dim);margin-bottom:5px}
+input,select,textarea{width:100%;background:#0e1421;border:1px solid var(--line);color:var(--tx);
+  border-radius:9px;padding:9px 10px;font:inherit}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+textarea{resize:vertical;min-height:64px;line-height:1.5}
+input[type=date]{color-scheme:dark;cursor:pointer}
+input[type=date]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.85}
+.iwrap{position:relative}
+.iwrap input,.iwrap textarea{padding-right:32px}
+.iwrap .clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:20px;height:20px;
+  padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%;border:0;
+  background:rgba(255,255,255,.08);color:var(--dim);font-size:14px;line-height:1}
+.iwrap .clear:hover{color:var(--tx);background:rgba(255,255,255,.16);transform:translateY(-50%)}
+.iwrap textarea + .clear{top:8px;transform:none}
+.iwrap textarea + .clear:hover{transform:none}
+.full{grid-column:1/-1}
+.checks{display:flex;gap:18px;margin:14px 0 4px;color:var(--tx);font-size:13px}
+.checks label{display:flex;align-items:center;gap:6px;margin:0;color:var(--tx)}
+.checks input{width:auto}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.presets button{padding:3px 10px;font-size:12px;border-radius:999px;background:transparent;
+  color:var(--dim);border-color:var(--line)}
+.presets button:hover{color:var(--tx);border-color:var(--accent);transform:none}
+.pathbox{display:flex;gap:8px;align-items:center}
+.pathbox code{flex:1;min-width:0;background:#0e1421;border:1px solid var(--line);
+  border-radius:9px;padding:9px 10px;font-size:12px;overflow:auto;white-space:nowrap}
+.pathbox button{flex:none}
+.modal .btns{justify-content:flex-end;margin-top:18px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;
+  background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 16px;
+  transition:.25s;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:90vw}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.bad{border-color:var(--bad);color:var(--bad)}
+@media(max-width:760px){.row{grid-template-columns:1fr}.ops{justify-content:flex-start}
+  .grid{grid-template-columns:1fr}}
+
+.demo-note{display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;
+  background:rgba(91,140,255,.12);border:1px solid #2b3d63;color:#b9c8e8;font-size:12px;
+  padding:7px 12px;border-radius:10px;margin-bottom:12px}
+.demo-note a{color:#8fb0ff;text-decoration:none}
+.demo-note a:hover{text-decoration:underline}
+</style></head>
+<body><div class="wrap">
+<div class="demo-note"><span>🌐 演示站点 · 示例数据，所有修改不会保存</span><a href="https://github.com/gty198/subs-butler" target="_blank" rel="noopener">GitHub</a></div>
+<header>
+  <div>
+    <h1>🔔 订阅管家</h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <div class="btns">
+    <button id="btn-roll">↻ 顺延过期项</button>
+    <button id="btn-add" class="primary">+ 添加订阅</button>
+    <button id="btn-settings">⚙ 设置</button>
+  </div>
+</header>
+<section class="kpis" id="kpis"></section>
+<nav class="tabs" id="tabs"></nav>
+<main class="list" id="list"></main>
+<footer id="foot"></footer>
+</div>
+
+<div class="modal" id="modal"><form class="card" id="form">
+  <h2 id="form-title">添加订阅</h2>
+  <div class="grid">
+    <div class="full"><label>名称 *</label><input name="name" required placeholder="Netflix 高级会员">
+      <div class="presets" id="name-presets">
+        <button type="button" data-name="GPT 订阅">GPT 订阅</button>
+        <button type="button" data-name="Claude 订阅">Claude 订阅</button>
+        <button type="button" data-name="Gemini 订阅">Gemini 订阅</button>
+        <button type="button" data-name="Grok 订阅">Grok 订阅</button>
+        <button type="button" data-name="Copilot 订阅">Copilot 订阅</button>
+      </div></div>
+    <div><label>金额</label><input name="amount" inputmode="decimal" placeholder="20"></div>
+    <div><label>币种</label>
+      <select name="currency"><option value="USD">USD</option><option value="CNY">CNY</option><option value="HKD">HKD</option><option value="JPY">JPY</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="SGD">SGD</option><option value="TWD">TWD</option><option value="KRW">KRW</option></select></div>
+    <div><label>扣费周期</label>
+      <select name="cycle" id="cycle">
+        <option value="monthly">每月</option><option value="yearly">每年</option>
+        <option value="quarterly">每季度</option><option value="semiannual">每半年</option>
+        <option value="weekly">每周</option><option value="biweekly">每两周</option>
+        <option value="custom_days">自定义天数</option>
+      </select></div>
+    <div id="wrap-days" style="display:none"><label>周期天数</label>
+      <input name="cycle_days" inputmode="numeric" placeholder="45"></div>
+    <div><label>下次扣费日 *</label><input name="next_due" type="date"></div>
+    <div class="full"><label>分类</label><input name="category" placeholder="影音 / 工具 / 云存储">
+      <div class="presets" id="category-presets">
+        <button type="button" data-category="AI 订阅">AI 订阅</button>
+        <button type="button" data-category="VPS 订阅">VPS 订阅</button>
+        <button type="button" data-category="X 订阅">X 订阅</button>
+        <button type="button" data-category="影音">影音</button>
+        <button type="button" data-category="工具">工具</button>
+        <button type="button" data-category="云存储">云存储</button>
+      </div></div>
+    <div class="full"><label>备注 <span style="opacity:.7">(Shift+Enter 换行)</span></label>
+      <textarea name="notes" rows="3" placeholder="拼车 4 人分摊"></textarea>
+      <div class="presets" id="notes-presets">
+        <button type="button" data-note="提前一天取消订阅">提前一天取消订阅</button>
+        <button type="button" data-note="到期不续费">到期不续费</button>
+        <button type="button" data-note="到期更换订阅区">到期更换订阅区</button>
+        <button type="button" data-note="按时续费">按时续费</button>
+      </div></div>
+    <div class="full"><label>管理链接</label>
+      <input name="url" inputmode="url" placeholder="https://example.com/account"></div>
+  </div>
+  <div class="checks">
+    <label><input type="checkbox" name="auto_renew"> 自动续费</label>
+    <span style="color:var(--dim);font-size:12px">取消勾选 = 到期需手动付款，提醒会更醒目</span>
+  </div>
+  <div class="btns">
+    <button type="button" id="btn-cancel">取消</button>
+    <button type="submit" class="primary">保存</button>
+  </div>
+</form></div>
+<div class="modal" id="settings-modal"><form class="card" id="settings-form">
+  <h2>⚙ 设置</h2>
+  <div class="grid">
+    <div class="full"><label>数据文件</label>
+      <div class="pathbox"><code id="settings-file"></code>
+        <button type="button" id="btn-copy-path">复制</button></div></div>
+    <div><label>默认币种</label>
+      <select name="currency"><option value="USD">USD</option><option value="CNY">CNY</option><option value="HKD">HKD</option><option value="JPY">JPY</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="SGD">SGD</option><option value="TWD">TWD</option><option value="KRW">KRW</option></select></div>
+    <div><label>默认扣费周期</label>
+      <select name="cycle">
+        <option value="monthly">每月</option><option value="yearly">每年</option>
+        <option value="quarterly">每季度</option><option value="semiannual">每半年</option>
+        <option value="weekly">每周</option><option value="biweekly">每两周</option>
+        <option value="custom_days">自定义天数</option>
+      </select></div>
+    <div><label>默认分类</label>
+      <input name="category" placeholder="AI 订阅"></div>
+    <div><label>金额占位提示</label>
+      <input name="amount_hint" placeholder="20"></div>
+  </div>
+  <div class="btns">
+    <button type="button" id="btn-settings-cancel">取消</button>
+    <button type="submit" class="primary">保存设置</button>
+  </div>
+</form></div>
+<div class="toast" id="toast"></div>
+
+<script>window.__DEMO_DATA__ = {"file": "examples/demo.json", "today": "2026-12-08", "settings": {"currency": "USD", "amount_hint": "20", "category": "", "cycle": "monthly"}, "rows": [{"id": "x-premium", "name": "X 订阅", "amount": 11.0, "currency": "USD", "price": "$11", "cycle": "monthly", "cycle_label": "每月", "cycle_days": null, "next_due": "2026-12-10", "days": 2, "status_label": "还有 2 天", "overdue": false, "soon": true, "auto_renew": false, "active": true, "category": "X 订阅", "notes": "到期不续费", "url": "https://x.com/i/premium", "monthly": "11", "monthly_txt": "$11", "progress": 93.3}, {"id": "chatgpt-plus", "name": "ChatGPT Plus", "amount": 20.0, "currency": "USD", "price": "$20", "cycle": "monthly", "cycle_label": "每月", "cycle_days": null, "next_due": "2026-12-15", "days": 7, "status_label": "还有 7 天", "overdue": false, "soon": true, "auto_renew": true, "active": true, "category": "AI 订阅", "notes": "团队席位 · 按时续费", "url": "https://chatgpt.com/#settings/Subscription", "monthly": "20", "monthly_txt": "$20", "progress": 76.7}, {"id": "netflix", "name": "Netflix 高级会员", "amount": 68.0, "currency": "CNY", "price": "¥68", "cycle": "monthly", "cycle_label": "每月", "cycle_days": null, "next_due": "2026-12-18", "days": 10, "status_label": "还有 10 天", "overdue": false, "soon": false, "auto_renew": true, "active": true, "category": "影音", "notes": "拼车 4 人分摊", "url": "https://www.netflix.com/account", "monthly": "68", "monthly_txt": "¥68", "progress": 66.7}, {"id": "icloud-200g", "name": "iCloud+ 200GB", "amount": 21.0, "currency": "CNY", "price": "¥21", "cycle": "monthly", "cycle_label": "每月", "cycle_days": null, "next_due": "2026-12-21", "days": 13, "status_label": "还有 13 天", "overdue": false, "soon": false, "auto_renew": true, "active": true, "category": "云存储", "notes": "家庭共享", "url": "https://www.icloud.com/settings/", "monthly": "21", "monthly_txt": "¥21", "progress": 56.7}, {"id": "gemini-advanced", "name": "Gemini 订阅", "amount": 19.9, "currency": "USD", "price": "$19.9", "cycle": "monthly", "cycle_label": "每月", "cycle_days": null, "next_due": "2027-01-01", "days": 24, "status_label": "还有 24 天", "overdue": false, "soon": false, "auto_renew": false, "active": true, "category": "AI 订阅", "notes": "到期不续费", "url": "https://play.google.com/store/account/subscriptions", "monthly": "19.9", "monthly_txt": "$19.9", "progress": 22.6}, {"id": "claude-pro", "name": "Claude Pro", "amount": 20.0, "currency": "USD", "price": "$20", "cycle": "monthly", "cycle_label": "每月", "cycle_days": null, "next_due": "2027-01-08", "days": 31, "status_label": "还有 31 天", "overdue": false, "soon": false, "auto_renew": false, "active": true, "category": "AI 订阅", "notes": "按时续费", "url": "https://claude.ai/settings/billing", "monthly": "20", "monthly_txt": "$20", "progress": 0.0}, {"id": "gcp-vps", "name": "Google Cloud VPS", "amount": 3.6, "currency": "USD", "price": "$3.6", "cycle": "custom_days", "cycle_label": "每88天", "cycle_days": 88, "next_due": "2027-03-05", "days": 87, "status_label": "还有 87 天", "overdue": false, "soon": false, "auto_renew": true, "active": true, "category": "VPS 订阅", "notes": "提前一个月升级\n预付 30 美金退款", "url": "https://console.cloud.google.com/billing", "monthly": "1.25", "monthly_txt": "$1.25", "progress": 1.1}, {"id": "aliyun-vps", "name": "阿里云 VPS", "amount": 9.9, "currency": "USD", "price": "$9.9", "cycle": "yearly", "cycle_label": "每年", "cycle_days": null, "next_due": "2027-07-14", "days": 218, "status_label": "还有 218 天", "overdue": false, "soon": false, "auto_renew": false, "active": true, "category": "VPS 订阅", "notes": "按时续费", "url": "https://usercenter2.aliyun.com/finance/expense", "monthly": "0.82", "monthly_txt": "$0.82", "progress": 40.3}], "stats": {"total": 8, "active": 8, "soon": 2, "overdue": 0, "inactive": 0, "monthly": "¥89 + $72.97", "yearly": "¥1068 + $875.64"}};</script>
+<script>
+let DATA=null, FILTER='all', EDIT=null;
+const clearSyncs = [];
+const $ = s => document.querySelector(s);
+const ST = () => (DATA && DATA.settings) || {};
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf = n => Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2});
+
+function toast(msg, ok){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (ok === false ? ' bad' : '');
+  clearTimeout(t._h);
+  t._h = setTimeout(()=>{ t.className = 'toast'; }, 2800);
+}
+
+async function load(){
+  DATA = window.__DEMO_DATA__ || await (await fetch('/api/data')).json();
+  render();
+}
+
+async function act(payload){
+  if (window.__DEMO_DATA__){
+    toast('演示模式：不会修改数据', false);
+    return;
+  }
+  const r = await (await fetch('/api/action', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})).json();
+  toast(r.msg || (r.ok ? '完成' : '失败'), r.ok);
+  await load();
+}
+
+function rows_for(f){
+  if (!DATA) return [];
+  const R = DATA.rows;
+  if (f === 'due')  return R.filter(r => r.active && r.days >= 0 && r.days <= 7);
+  if (f === 'over') return R.filter(r => r.active && r.overdue);
+  if (f === 'off')  return R.filter(r => !r.active);
+  return R;
+}
+
+let clockTimer = null;
+function cnDay(n){
+  const d = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+  if (n <= 10) return '初' + d[n];
+  if (n < 20) return '十' + d[n - 10];
+  if (n === 20) return '二十';
+  if (n < 30) return '廿' + d[n - 20];
+  return '三十';
+}
+function lunarText(d){
+  try {
+    const raw = new Intl.DateTimeFormat('zh-CN-u-ca-chinese',
+      {month:'long', day:'numeric'}).format(d);
+    const m = raw.match(/(\d+)/);
+    return m ? raw.replace(/\d+日?/, cnDay(parseInt(m[1], 10))) : raw;
+  } catch (err) {
+    return '';
+  }
+}
+function updateClock(){
+  const el = $('#meta');
+  if (!el) return;
+  const d = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const date = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const week = '日一二三四五六'[d.getDay()];
+  const time = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  const lunar = lunarText(d);
+  el.textContent = '今天 ' + date + ' 星期' + week +
+    (lunar ? ' · 农历' + lunar : '') + ' · ' + time;
+}
+function startClock(){
+  updateClock();
+  if (!clockTimer) clockTimer = setInterval(updateClock, 1000);
+}
+
+function render(){
+  const S = DATA.stats;
+  startClock();
+  $('#kpis').innerHTML = [
+    ['订阅数', S.active + ' 个', 'good'],
+    ['7 天内到期', S.soon + ' 个', S.soon ? 'warn' : ''],
+    ['已过期', S.overdue + ' 个', S.overdue ? 'bad' : ''],
+    ['每月折算支出', S.monthly, ''],
+    ['每年折算支出', S.yearly, ''],
+  ].map(([k, v, c]) => '<div class="kpi ' + c + '"><div class="k">' + k +
+     '</div><div class="v">' + esc(v) + '</div></div>').join('');
+
+  const tabs = [['all','全部',DATA.rows.length], ['due','7 天内到期',rows_for('due').length],
+    ['over','已过期',rows_for('over').length], ['off','已停用',rows_for('off').length]];
+  $('#tabs').innerHTML = tabs.map(([k, t, n]) =>
+    '<button class="tab ' + (FILTER===k?'on':'') + '" data-filter="' + k + '">' +
+    t + ' <b>' + n + '</b></button>').join('');
+
+  const R = rows_for(FILTER);
+  if (!R.length){
+    $('#list').innerHTML = '<div class="empty"><h3>' +
+      (DATA.rows.length ? '这个筛选下没有订阅' : '还没有订阅') +
+      '</h3><p>点右上角「+ 添加订阅」，或者直接在 Telegram 里跟我说一声</p>' +
+      '<button class="primary" onclick="openForm(null)">+ 添加第一个订阅</button></div>';
+  } else {
+    $('#list').innerHTML = R.map(r => {
+      const cls = !r.active ? 'off' : (r.overdue ? 'over' : (r.days <= 7 ? 'soon' : 'ok'));
+      const pcls = !r.active ? 'ok' : (r.overdue ? 'over' : (r.days <= 7 ? 'soon' : 'ok'));
+      const tags = [ esc(r.cycle_label) ];
+      if (r.category) tags.push(esc(r.category));
+      tags.push(r.auto_renew ? '自动续费' : '手动续费');
+      if (!r.active) tags.push('已停用');
+      return '<div class="row ' + cls + '">' +
+        '<div><div class="name">' + esc(r.name) + '</div>' +
+          '<div class="tags">' + tags.map((t,i) => '<span class="tag' +
+            (i === 2 && !r.auto_renew ? ' manual' : '') + '">' + t + '</span>').join('') + '</div>' +
+          (r.notes ? '<div class="sub">' + esc(r.notes) + '</div>' : '') +
+          (r.url ? '<a class="manage" href="' + esc(r.url) +
+            '" target="_blank" rel="noopener noreferrer">管理订阅 ↗</a>' : '') + '</div>' +
+        '<div class="price"><b>' + esc(r.price) + '</b><span>/' + esc(r.cycle_label) + '</span>' +
+          (r.monthly_txt ? '<em>≈ ' + esc(r.monthly_txt) + '/月</em>' : '') + '</div>' +
+        '<div class="due"><div class="date">' + esc(r.next_due) + '</div>' +
+          '<span class="pill ' + pcls + '">' + esc(r.status_label) + '</span>' +
+          '<div class="bar"><i style="width:' + r.progress + '%"></i></div></div>' +
+        '<div class="ops">' +
+          '<button class="small" data-act="renew" data-key="' + esc(r.id) + '">已续费</button>' +
+          '<button class="small" data-act="toggle" data-field="' +
+            (r.auto_renew ? 'auto_renew' : 'auto_renew') + '" data-key="' + esc(r.id) + '">' +
+            (r.auto_renew ? '转手动' : '转自动') + '</button>' +
+          '<button class="small" data-act="edit" data-key="' + esc(r.id) + '">编辑</button>' +
+          '<button class="small" data-act="toggle" data-field="active" data-key="' +
+            esc(r.id) + '">' + (r.active ? '停用' : '启用') + '</button>' +
+          '<button class="small danger" data-act="remove" data-key="' + esc(r.id) + '">删除</button>' +
+        '</div></div>';
+    }).join('');
+  }
+  $('#foot').innerHTML = '每天 09:00 Telegram 自动提醒（7 天窗口） · 演示数据仅用于展示，' +
+    '开源版：github.com/gty198/subs-butler';
+}
+
+function openForm(sub){
+  EDIT = sub;
+  const f = $('#form');
+  f.reset();
+  $('#form-title').textContent = sub ? '编辑：' + sub.name : '添加订阅';
+  if (sub){
+    f.name.value = sub.name || '';
+    f.amount.value = (sub.amount === null || sub.amount === undefined) ? '' : sub.amount;
+    f.currency.value = sub.currency || 'USD';
+    f.cycle.value = sub.cycle || 'monthly';
+    f.cycle_days.value = sub.cycle_days || '';
+    f.next_due.value = sub.next_due || '';
+    f.category.value = sub.category || '';
+    f.url.value = sub.url || '';
+    f.notes.value = sub.notes || '';
+    f.auto_renew.checked = !!sub.auto_renew;
+  } else {
+    const t = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const st = ST();
+    f.amount.placeholder = st.amount_hint || '20';
+    if (st.currency) f.currency.value = st.currency;
+    if (st.cycle) f.cycle.value = st.cycle;
+    if (st.category) f.category.value = st.category;
+    f.next_due.value = (DATA && DATA.today) ||
+      t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
+  }
+  toggleDays();
+  clearSyncs.forEach(fn => fn());
+  $('#modal').classList.add('show');
+  setTimeout(()=>f.name.focus(), 50);
+}
+function toggleDays(){
+  $('#wrap-days').style.display = ($('#cycle').value === 'custom_days') ? '' : 'none';
+}
+
+$('#btn-add').onclick = () => openForm(null);
+$('#btn-cancel').onclick = () => $('#modal').classList.remove('show');
+function openSettings(){
+  const st = ST(), f = $('#settings-form');
+  f.currency.value = st.currency || 'USD';
+  f.cycle.value = st.cycle || 'monthly';
+  f.category.value = st.category || '';
+  f.amount_hint.value = st.amount_hint || '20';
+  $('#settings-file').textContent = DATA.file || '';
+  $('#settings-modal').classList.add('show');
+}
+$('#btn-settings').onclick = openSettings;
+$('#btn-settings-cancel').onclick = () => $('#settings-modal').classList.remove('show');
+$('#settings-modal').onclick = e => {
+  if (e.target.id === 'settings-modal') $('#settings-modal').classList.remove('show');
+};
+$('#btn-copy-path').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(DATA.file || '');
+    toast('路径已复制');
+  } catch (err) {
+    toast('复制失败', false);
+  }
+};
+$('#settings-form').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target;
+  $('#settings-modal').classList.remove('show');
+  act({action:'settings', fields:{
+    currency: f.currency.value, cycle: f.cycle.value,
+    category: f.category.value.trim(), amount_hint: f.amount_hint.value.trim(),
+  }});
+};
+$('#cycle').onchange = toggleDays;
+$('#name-presets').onclick = e => {
+  const b = e.target.closest('button[data-name]');
+  if (!b) return;
+  $('#form').name.value = b.dataset.name;
+  $('#form').name.dispatchEvent(new Event('input', {bubbles:true}));
+  $('#form').name.focus();
+};
+$('#category-presets').onclick = e => {
+  const b = e.target.closest('button[data-category]');
+  if (!b) return;
+  $('#form').category.value = b.dataset.category;
+  $('#form').category.dispatchEvent(new Event('input', {bubbles:true}));
+  $('#form').category.focus();
+};
+$('#notes-presets').onclick = e => {
+  const b = e.target.closest('button[data-note]');
+  if (!b) return;
+  const f = $('#form'), note = b.dataset.note;
+  if (!f.notes.value.includes(note)){
+    f.notes.value = f.notes.value.trim() ? f.notes.value.replace(/\s+$/, '') + '\n' + note : note;
+  }
+  f.notes.dispatchEvent(new Event('input', {bubbles:true}));
+  f.notes.focus();
+  f.notes.setSelectionRange(f.notes.value.length, f.notes.value.length);
+};
+$('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').classList.remove('show'); };
+$('#btn-roll').onclick = () => {
+  const over = (DATA ? DATA.rows : []).filter(r => r.active && r.days < 0);
+  if (!over.length){ toast('没有需要顺延的订阅'); return; }
+  const manual = over.filter(r => !r.auto_renew).length;
+  if (!confirm('确定顺延 ' + over.length + ' 个已过期订阅？' +
+      (manual ? '\n其中 ' + manual + ' 个是手动续费。' : ''))) return;
+  act({action:'roll'});
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape'){
+    $('#modal').classList.remove('show');
+    $('#settings-modal').classList.remove('show');
+  }
+  if (e.key === 'n' && !/input|select|textarea/i.test(e.target.tagName)) openForm(null);
+  if (e.key === 'r' && !/input|select|textarea/i.test(e.target.tagName)) load();
+});
+$('#tabs').onclick = e => {
+  const b = e.target.closest('[data-filter]');
+  if (b){ FILTER = b.dataset.filter; render(); }
+};
+$('#list').onclick = e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const a = b.dataset.act, key = b.dataset.key;
+  if (a === 'edit'){
+    const r = DATA.rows.find(x => x.id === key);
+    const full = Object.assign({}, r, {cycle_days: r.cycle_days});
+    // 编辑需要原始字段(含停用项), 直接用 row 数据即可
+    openForm(full);
+    return;
+  }
+  if (a === 'remove'){
+    const r = DATA.rows.find(x => x.id === key);
+    if (!confirm('确定删除「' + (r ? r.name : key) + '」？')) return;
+    act({action:'remove', key});
+    return;
+  }
+  act({action:a, key, field: b.dataset.field});
+};
+$('#form').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target;
+  const fields = {
+    name: f.name.value.trim(), amount: f.amount.value.trim(),
+    currency: f.currency.value, cycle: f.cycle.value,
+    cycle_days: f.cycle_days.value.trim(), next_due: f.next_due.value.trim(),
+    category: f.category.value.trim(), url: f.url.value.trim(),
+    notes: f.notes.value.replace(/\r\n?/g, '\n').trim(),
+    auto_renew: f.auto_renew.checked,
+  };
+  const payload = {action: EDIT ? 'edit' : 'add', fields};
+  if (EDIT) payload.key = EDIT.id;
+  $('#modal').classList.remove('show');
+  act(payload);
+};
+$('#form').notes.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){
+    e.preventDefault();
+    $('#form').requestSubmit();
+  }
+});
+$('#form').next_due.addEventListener('click', e => {
+  const el = e.currentTarget;
+  if (el.showPicker){
+    try { el.showPicker(); } catch (err) {}
+  }
+});
+document.querySelectorAll('#form input:not([type=checkbox]):not([type=date]), #form textarea')
+  .forEach(el => {
+    const wrap = document.createElement('div');
+    wrap.className = 'iwrap';
+    el.parentNode.insertBefore(wrap, el);
+    wrap.appendChild(el);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'clear';
+    btn.textContent = '×';
+    btn.title = '清空';
+    btn.tabIndex = -1;
+    wrap.appendChild(btn);
+    const sync = () => { btn.style.display = el.value ? '' : 'none'; };
+    el.addEventListener('input', sync);
+    btn.addEventListener('click', () => {
+      el.value = '';
+      sync();
+      el.focus();
+    });
+    clearSyncs.push(sync);
+    sync();
+  });
+load();
+if (location.hash === '#add') setTimeout(()=>openForm(null), 120);
+</script></body></html>

@@ -89,6 +89,37 @@ def money_txt(amt, currency):
 
 
 MANUAL_CURRENCIES = ["USD", "CNY", "HKD", "JPY", "EUR", "GBP", "SGD", "TWD", "KRW"]
+CYCLES = ["monthly", "yearly", "quarterly", "semiannual", "weekly", "biweekly", "custom_days"]
+
+SETTINGS_FILE = os.path.join(HERE, "panel_settings.json")
+DEFAULT_SETTINGS = {"currency": S.DEFAULT_CURRENCY, "amount_hint": "20",
+                    "category": "", "cycle": "monthly"}
+
+
+def load_settings():
+    s = dict(DEFAULT_SETTINGS)
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        return s
+    if not isinstance(raw, dict):
+        return s
+    cur = str(raw.get("currency") or "").upper()
+    if cur in MANUAL_CURRENCIES or cur == S.DEFAULT_CURRENCY:
+        s["currency"] = cur
+    s["amount_hint"] = str(raw.get("amount_hint") or "20").strip()[:20] or "20"
+    s["category"] = str(raw.get("category") or "").strip()[:40]
+    cyc = str(raw.get("cycle") or "monthly")
+    if cyc in CYCLES:
+        s["cycle"] = cyc
+    return s
+
+
+def save_settings(s):
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump(s, f, ensure_ascii=False, indent=2)
+        f.write("\n")
 
 
 def currency_options():
@@ -99,6 +130,7 @@ def currency_options():
 
 def build_payload():
     data = S.load()
+    settings = load_settings()
     today = date.today()
     rows = []
     for sub in data["subscriptions"]:
@@ -130,6 +162,7 @@ def build_payload():
             "auto_renew": bool(sub.get("auto_renew", True)),
             "active": bool(sub.get("active", True)),
             "category": sub.get("category") or "", "notes": sub.get("notes") or "",
+            "url": (sub.get("url") or "") if re.match(r"^https?://", sub.get("url") or "", re.I) else "",
             "monthly": (fmt_num(m) if m else None),
             "monthly_txt": (money_txt(m, currency) if m else None),
             "progress": round(prog * 100, 1),
@@ -146,6 +179,7 @@ def build_payload():
     return {
         "file": os.path.abspath(S.STORE),
         "today": today.isoformat(),
+        "settings": settings,
         "rows": rows,
         "stats": {
             "total": len(rows), "active": len(active),
@@ -201,8 +235,9 @@ def do_action(payload):
     if act == "roll":
         today = date.today()
         moved = 0
+        manual = 0
         for sub in subs:
-            if not sub.get("active", True) or not sub.get("auto_renew", True):
+            if not sub.get("active", True):
                 continue
             d = S.parse_date(sub["next_due"])
             if d >= today:
@@ -215,12 +250,19 @@ def do_action(payload):
             sub["next_due"] = d.isoformat()
             sub.setdefault("history", []).append(
                 {"renewed_on": today.isoformat(), "from": old.isoformat(),
-                 "to": d.isoformat(), "auto": True})
+                 "to": d.isoformat(), "auto": bool(sub.get("auto_renew", True))})
             sub["history"] = sub["history"][-20:]
             moved += 1
+            if not sub.get("auto_renew", True):
+                manual += 1
         if moved:
             S.save(data)
-        return True, ("已顺延 %d 个自动续费订阅" % moved) if moved else "没有需要顺延的订阅"
+        if not moved:
+            return True, "没有需要顺延的订阅"
+        msg = "已顺延 %d 个过期订阅" % moved
+        if manual:
+            msg += "（其中手动续费 %d 个）" % manual
+        return True, msg
 
     if act == "toggle":
         sub = find(key)
@@ -241,6 +283,26 @@ def do_action(payload):
         S.save(data)
         return True, "已删除 %s" % sub.get("name")
 
+    if act == "settings":
+        f = payload.get("fields") or {}
+        cur = (f.get("currency") or "").upper()
+        if cur not in MANUAL_CURRENCIES and cur != S.DEFAULT_CURRENCY:
+            return False, "不支持的币种"
+        cycle = f.get("cycle") or "monthly"
+        if cycle not in CYCLES:
+            return False, "不支持的扣费周期"
+        s = {
+            "currency": cur,
+            "amount_hint": (f.get("amount_hint") or "").strip()[:20] or "20",
+            "category": (f.get("category") or "").strip()[:40],
+            "cycle": cycle,
+        }
+        try:
+            save_settings(s)
+        except OSError:
+            return False, "设置保存失败"
+        return True, "设置已保存"
+
     if act in ("add", "edit"):
         f = payload.get("fields") or {}
         name = (f.get("name") or "").strip()
@@ -250,12 +312,21 @@ def do_action(payload):
         if cycle == "custom_days" and not f.get("cycle_days"):
             return False, "自定义周期需要填天数"
         due = (f.get("next_due") or "").strip()
+        url = (f.get("url") or "").strip()
+        if url:
+            if not re.match(r"^https?://", url, re.I):
+                url = "https://" + url
+            if not urlparse(url).netloc:
+                return False, "链接格式不对"
+        else:
+            url = None
         if act == "add":
             sub = {"id": S.make_id(name, subs, None), "name": name,
                    "amount": None, "currency": (f.get("currency") or S.DEFAULT_CURRENCY).upper(),
                    "cycle": cycle, "cycle_days": f.get("cycle_days") or None,
                    "next_due": None, "auto_renew": bool(f.get("auto_renew", True)),
                    "category": (f.get("category") or "").strip() or None,
+                   "url": url,
                    "notes": (f.get("notes") or "").strip() or None,
                    "active": True, "anchor_day": None,
                    "created_at": date.today().isoformat(), "history": []}
@@ -270,6 +341,7 @@ def do_action(payload):
             sub["cycle_days"] = f.get("cycle_days") or None
             sub["auto_renew"] = bool(f.get("auto_renew", True))
             sub["category"] = (f.get("category") or "").strip() or None
+            sub["url"] = url
             sub["notes"] = (f.get("notes") or "").strip() or None
         if f.get("amount") not in (None, "", "null"):
             try:
@@ -326,7 +398,7 @@ h1{font-size:20px;margin:0;letter-spacing:.5px}
 .wrap{max-width:1100px;margin:0 auto}
 header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;
   margin-bottom:18px}
-.meta{color:var(--dim);font-size:12px;word-break:break-all}
+.meta{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
 .meta code{background:#0e1421;border:1px solid var(--line);padding:1px 6px;border-radius:6px}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
 button{cursor:pointer;font:inherit;color:var(--tx);background:var(--panel2);
@@ -354,7 +426,9 @@ button.small{padding:5px 9px;font-size:12px;border-radius:8px}
 .tags{margin-top:4px;display:flex;gap:6px;flex-wrap:wrap}
 .tag{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
 .tag.manual{color:var(--warn);border-color:#4a3a1c}
-.sub{color:var(--dim);font-size:12px;margin-top:3px}
+.sub{color:var(--dim);font-size:12px;margin-top:3px;white-space:pre-wrap;word-break:break-word}
+.manage{display:inline-block;margin-top:6px;font-size:12px;color:var(--accent);text-decoration:none}
+.manage:hover{text-decoration:underline}
 .price b{font-size:16px} .price span{color:var(--dim);font-size:12px}
 .price em{display:block;color:var(--dim);font-size:11px;font-style:normal;margin-top:2px}
 .due .date{font-variant-numeric:tabular-nums;font-size:13px}
@@ -378,13 +452,32 @@ footer{margin-top:22px;color:var(--dim);font-size:12px;text-align:center;line-he
 .card h2{margin:0 0 14px;font-size:17px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 label{display:block;font-size:12px;color:var(--dim);margin-bottom:5px}
-input,select{width:100%;background:#0e1421;border:1px solid var(--line);color:var(--tx);
+input,select,textarea{width:100%;background:#0e1421;border:1px solid var(--line);color:var(--tx);
   border-radius:9px;padding:9px 10px;font:inherit}
-input:focus,select:focus{outline:none;border-color:var(--accent)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+textarea{resize:vertical;min-height:64px;line-height:1.5}
+input[type=date]{color-scheme:dark;cursor:pointer}
+input[type=date]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.85}
+.iwrap{position:relative}
+.iwrap input,.iwrap textarea{padding-right:32px}
+.iwrap .clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:20px;height:20px;
+  padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%;border:0;
+  background:rgba(255,255,255,.08);color:var(--dim);font-size:14px;line-height:1}
+.iwrap .clear:hover{color:var(--tx);background:rgba(255,255,255,.16);transform:translateY(-50%)}
+.iwrap textarea + .clear{top:8px;transform:none}
+.iwrap textarea + .clear:hover{transform:none}
 .full{grid-column:1/-1}
 .checks{display:flex;gap:18px;margin:14px 0 4px;color:var(--tx);font-size:13px}
 .checks label{display:flex;align-items:center;gap:6px;margin:0;color:var(--tx)}
 .checks input{width:auto}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.presets button{padding:3px 10px;font-size:12px;border-radius:999px;background:transparent;
+  color:var(--dim);border-color:var(--line)}
+.presets button:hover{color:var(--tx);border-color:var(--accent);transform:none}
+.pathbox{display:flex;gap:8px;align-items:center}
+.pathbox code{flex:1;min-width:0;background:#0e1421;border:1px solid var(--line);
+  border-radius:9px;padding:9px 10px;font-size:12px;overflow:auto;white-space:nowrap}
+.pathbox button{flex:none}
 .modal .btns{justify-content:flex-end;margin-top:18px}
 .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;
   background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 16px;
@@ -403,6 +496,7 @@ input:focus,select:focus{outline:none;border-color:var(--accent)}
   <div class="btns">
     <button id="btn-roll">↻ 顺延过期项</button>
     <button id="btn-add" class="primary">+ 添加订阅</button>
+    <button id="btn-settings">⚙ 设置</button>
   </div>
 </header>
 <section class="kpis" id="kpis"></section>
@@ -414,8 +508,15 @@ input:focus,select:focus{outline:none;border-color:var(--accent)}
 <div class="modal" id="modal"><form class="card" id="form">
   <h2 id="form-title">添加订阅</h2>
   <div class="grid">
-    <div class="full"><label>名称 *</label><input name="name" required placeholder="Netflix 高级会员"></div>
-    <div><label>金额</label><input name="amount" inputmode="decimal" placeholder="68"></div>
+    <div class="full"><label>名称 *</label><input name="name" required placeholder="Netflix 高级会员">
+      <div class="presets" id="name-presets">
+        <button type="button" data-name="GPT 订阅">GPT 订阅</button>
+        <button type="button" data-name="Claude 订阅">Claude 订阅</button>
+        <button type="button" data-name="Gemini 订阅">Gemini 订阅</button>
+        <button type="button" data-name="Grok 订阅">Grok 订阅</button>
+        <button type="button" data-name="Copilot 订阅">Copilot 订阅</button>
+      </div></div>
+    <div><label>金额</label><input name="amount" inputmode="decimal" placeholder="20"></div>
     <div><label>币种</label>
       <select name="currency">%%CURRENCY_OPTIONS%%</select></div>
     <div><label>扣费周期</label>
@@ -427,12 +528,29 @@ input:focus,select:focus{outline:none;border-color:var(--accent)}
       </select></div>
     <div id="wrap-days" style="display:none"><label>周期天数</label>
       <input name="cycle_days" inputmode="numeric" placeholder="45"></div>
-    <div><label>下次扣费日 *</label><input name="next_due" placeholder="2026-10-03 或 10/3"></div>
-    <div><label>分类</label><input name="category" placeholder="影音 / 工具 / 云存储"></div>
-    <div class="full"><label>备注</label><input name="notes" placeholder="拼车 4 人分摊"></div>
+    <div><label>下次扣费日 *</label><input name="next_due" type="date"></div>
+    <div class="full"><label>分类</label><input name="category" placeholder="影音 / 工具 / 云存储">
+      <div class="presets" id="category-presets">
+        <button type="button" data-category="AI 订阅">AI 订阅</button>
+        <button type="button" data-category="VPS 订阅">VPS 订阅</button>
+        <button type="button" data-category="X 订阅">X 订阅</button>
+        <button type="button" data-category="影音">影音</button>
+        <button type="button" data-category="工具">工具</button>
+        <button type="button" data-category="云存储">云存储</button>
+      </div></div>
+    <div class="full"><label>备注 <span style="opacity:.7">(Shift+Enter 换行)</span></label>
+      <textarea name="notes" rows="3" placeholder="拼车 4 人分摊"></textarea>
+      <div class="presets" id="notes-presets">
+        <button type="button" data-note="提前一天取消订阅">提前一天取消订阅</button>
+        <button type="button" data-note="到期不续费">到期不续费</button>
+        <button type="button" data-note="到期更换订阅区">到期更换订阅区</button>
+        <button type="button" data-note="按时续费">按时续费</button>
+      </div></div>
+    <div class="full"><label>管理链接</label>
+      <input name="url" inputmode="url" placeholder="https://example.com/account"></div>
   </div>
   <div class="checks">
-    <label><input type="checkbox" name="auto_renew" checked> 自动续费</label>
+    <label><input type="checkbox" name="auto_renew"> 自动续费</label>
     <span style="color:var(--dim);font-size:12px">取消勾选 = 到期需手动付款，提醒会更醒目</span>
   </div>
   <div class="btns">
@@ -440,11 +558,38 @@ input:focus,select:focus{outline:none;border-color:var(--accent)}
     <button type="submit" class="primary">保存</button>
   </div>
 </form></div>
+<div class="modal" id="settings-modal"><form class="card" id="settings-form">
+  <h2>⚙ 设置</h2>
+  <div class="grid">
+    <div class="full"><label>数据文件</label>
+      <div class="pathbox"><code id="settings-file"></code>
+        <button type="button" id="btn-copy-path">复制</button></div></div>
+    <div><label>默认币种</label>
+      <select name="currency">%%CURRENCY_OPTIONS%%</select></div>
+    <div><label>默认扣费周期</label>
+      <select name="cycle">
+        <option value="monthly">每月</option><option value="yearly">每年</option>
+        <option value="quarterly">每季度</option><option value="semiannual">每半年</option>
+        <option value="weekly">每周</option><option value="biweekly">每两周</option>
+        <option value="custom_days">自定义天数</option>
+      </select></div>
+    <div><label>默认分类</label>
+      <input name="category" placeholder="AI 订阅"></div>
+    <div><label>金额占位提示</label>
+      <input name="amount_hint" placeholder="20"></div>
+  </div>
+  <div class="btns">
+    <button type="button" id="btn-settings-cancel">取消</button>
+    <button type="submit" class="primary">保存设置</button>
+  </div>
+</form></div>
 <div class="toast" id="toast"></div>
 
 <script>
 let DATA=null, FILTER='all', EDIT=null;
+const clearSyncs = [];
 const $ = s => document.querySelector(s);
+const ST = () => (DATA && DATA.settings) || {};
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf = n => Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2});
@@ -458,11 +603,15 @@ function toast(msg, ok){
 }
 
 async function load(){
-  DATA = await (await fetch('/api/data')).json();
+  DATA = window.__DEMO_DATA__ || await (await fetch('/api/data')).json();
   render();
 }
 
 async function act(payload){
+  if (window.__DEMO_DATA__){
+    toast('演示模式：不会修改数据', false);
+    return;
+  }
   const r = await (await fetch('/api/action', {method:'POST',
     headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})).json();
   toast(r.msg || (r.ok ? '完成' : '失败'), r.ok);
@@ -478,9 +627,45 @@ function rows_for(f){
   return R;
 }
 
+let clockTimer = null;
+function cnDay(n){
+  const d = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+  if (n <= 10) return '初' + d[n];
+  if (n < 20) return '十' + d[n - 10];
+  if (n === 20) return '二十';
+  if (n < 30) return '廿' + d[n - 20];
+  return '三十';
+}
+function lunarText(d){
+  try {
+    const raw = new Intl.DateTimeFormat('zh-CN-u-ca-chinese',
+      {month:'long', day:'numeric'}).format(d);
+    const m = raw.match(/(\d+)/);
+    return m ? raw.replace(/\d+日?/, cnDay(parseInt(m[1], 10))) : raw;
+  } catch (err) {
+    return '';
+  }
+}
+function updateClock(){
+  const el = $('#meta');
+  if (!el) return;
+  const d = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const date = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const week = '日一二三四五六'[d.getDay()];
+  const time = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  const lunar = lunarText(d);
+  el.textContent = '今天 ' + date + ' 星期' + week +
+    (lunar ? ' · 农历' + lunar : '') + ' · ' + time;
+}
+function startClock(){
+  updateClock();
+  if (!clockTimer) clockTimer = setInterval(updateClock, 1000);
+}
+
 function render(){
   const S = DATA.stats;
-  $('#meta').innerHTML = '数据文件 <code>' + esc(DATA.file) + '</code> · 今天 ' + DATA.today;
+  startClock();
   $('#kpis').innerHTML = [
     ['订阅数', S.active + ' 个', 'good'],
     ['7 天内到期', S.soon + ' 个', S.soon ? 'warn' : ''],
@@ -514,7 +699,9 @@ function render(){
         '<div><div class="name">' + esc(r.name) + '</div>' +
           '<div class="tags">' + tags.map((t,i) => '<span class="tag' +
             (i === 2 && !r.auto_renew ? ' manual' : '') + '">' + t + '</span>').join('') + '</div>' +
-          (r.notes ? '<div class="sub">' + esc(r.notes) + '</div>' : '') + '</div>' +
+          (r.notes ? '<div class="sub">' + esc(r.notes) + '</div>' : '') +
+          (r.url ? '<a class="manage" href="' + esc(r.url) +
+            '" target="_blank" rel="noopener noreferrer">管理订阅 ↗</a>' : '') + '</div>' +
         '<div class="price"><b>' + esc(r.price) + '</b><span>/' + esc(r.cycle_label) + '</span>' +
           (r.monthly_txt ? '<em>≈ ' + esc(r.monthly_txt) + '/月</em>' : '') + '</div>' +
         '<div class="due"><div class="date">' + esc(r.next_due) + '</div>' +
@@ -549,10 +736,22 @@ function openForm(sub){
     f.cycle_days.value = sub.cycle_days || '';
     f.next_due.value = sub.next_due || '';
     f.category.value = sub.category || '';
+    f.url.value = sub.url || '';
     f.notes.value = sub.notes || '';
     f.auto_renew.checked = !!sub.auto_renew;
+  } else {
+    const t = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const st = ST();
+    f.amount.placeholder = st.amount_hint || '20';
+    if (st.currency) f.currency.value = st.currency;
+    if (st.cycle) f.cycle.value = st.cycle;
+    if (st.category) f.category.value = st.category;
+    f.next_due.value = (DATA && DATA.today) ||
+      t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
   }
   toggleDays();
+  clearSyncs.forEach(fn => fn());
   $('#modal').classList.add('show');
   setTimeout(()=>f.name.focus(), 50);
 }
@@ -562,11 +761,77 @@ function toggleDays(){
 
 $('#btn-add').onclick = () => openForm(null);
 $('#btn-cancel').onclick = () => $('#modal').classList.remove('show');
+function openSettings(){
+  const st = ST(), f = $('#settings-form');
+  f.currency.value = st.currency || '%%DEFAULT_CURRENCY%%';
+  f.cycle.value = st.cycle || 'monthly';
+  f.category.value = st.category || '';
+  f.amount_hint.value = st.amount_hint || '20';
+  $('#settings-file').textContent = DATA.file || '';
+  $('#settings-modal').classList.add('show');
+}
+$('#btn-settings').onclick = openSettings;
+$('#btn-settings-cancel').onclick = () => $('#settings-modal').classList.remove('show');
+$('#settings-modal').onclick = e => {
+  if (e.target.id === 'settings-modal') $('#settings-modal').classList.remove('show');
+};
+$('#btn-copy-path').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(DATA.file || '');
+    toast('路径已复制');
+  } catch (err) {
+    toast('复制失败', false);
+  }
+};
+$('#settings-form').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target;
+  $('#settings-modal').classList.remove('show');
+  act({action:'settings', fields:{
+    currency: f.currency.value, cycle: f.cycle.value,
+    category: f.category.value.trim(), amount_hint: f.amount_hint.value.trim(),
+  }});
+};
 $('#cycle').onchange = toggleDays;
+$('#name-presets').onclick = e => {
+  const b = e.target.closest('button[data-name]');
+  if (!b) return;
+  $('#form').name.value = b.dataset.name;
+  $('#form').name.dispatchEvent(new Event('input', {bubbles:true}));
+  $('#form').name.focus();
+};
+$('#category-presets').onclick = e => {
+  const b = e.target.closest('button[data-category]');
+  if (!b) return;
+  $('#form').category.value = b.dataset.category;
+  $('#form').category.dispatchEvent(new Event('input', {bubbles:true}));
+  $('#form').category.focus();
+};
+$('#notes-presets').onclick = e => {
+  const b = e.target.closest('button[data-note]');
+  if (!b) return;
+  const f = $('#form'), note = b.dataset.note;
+  if (!f.notes.value.includes(note)){
+    f.notes.value = f.notes.value.trim() ? f.notes.value.replace(/\s+$/, '') + '\n' + note : note;
+  }
+  f.notes.dispatchEvent(new Event('input', {bubbles:true}));
+  f.notes.focus();
+  f.notes.setSelectionRange(f.notes.value.length, f.notes.value.length);
+};
 $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').classList.remove('show'); };
-$('#btn-roll').onclick = () => act({action:'roll'});
+$('#btn-roll').onclick = () => {
+  const over = (DATA ? DATA.rows : []).filter(r => r.active && r.days < 0);
+  if (!over.length){ toast('没有需要顺延的订阅'); return; }
+  const manual = over.filter(r => !r.auto_renew).length;
+  if (!confirm('确定顺延 ' + over.length + ' 个已过期订阅？' +
+      (manual ? '\n其中 ' + manual + ' 个是手动续费。' : ''))) return;
+  act({action:'roll'});
+};
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') $('#modal').classList.remove('show');
+  if (e.key === 'Escape'){
+    $('#modal').classList.remove('show');
+    $('#settings-modal').classList.remove('show');
+  }
   if (e.key === 'n' && !/input|select|textarea/i.test(e.target.tagName)) openForm(null);
   if (e.key === 'r' && !/input|select|textarea/i.test(e.target.tagName)) load();
 });
@@ -600,7 +865,8 @@ $('#form').onsubmit = e => {
     name: f.name.value.trim(), amount: f.amount.value.trim(),
     currency: f.currency.value, cycle: f.cycle.value,
     cycle_days: f.cycle_days.value.trim(), next_due: f.next_due.value.trim(),
-    category: f.category.value.trim(), notes: f.notes.value.trim(),
+    category: f.category.value.trim(), url: f.url.value.trim(),
+    notes: f.notes.value.replace(/\r\n?/g, '\n').trim(),
     auto_renew: f.auto_renew.checked,
   };
   const payload = {action: EDIT ? 'edit' : 'add', fields};
@@ -608,6 +874,41 @@ $('#form').onsubmit = e => {
   $('#modal').classList.remove('show');
   act(payload);
 };
+$('#form').notes.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){
+    e.preventDefault();
+    $('#form').requestSubmit();
+  }
+});
+$('#form').next_due.addEventListener('click', e => {
+  const el = e.currentTarget;
+  if (el.showPicker){
+    try { el.showPicker(); } catch (err) {}
+  }
+});
+document.querySelectorAll('#form input:not([type=checkbox]):not([type=date]), #form textarea')
+  .forEach(el => {
+    const wrap = document.createElement('div');
+    wrap.className = 'iwrap';
+    el.parentNode.insertBefore(wrap, el);
+    wrap.appendChild(el);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'clear';
+    btn.textContent = '×';
+    btn.title = '清空';
+    btn.tabIndex = -1;
+    wrap.appendChild(btn);
+    const sync = () => { btn.style.display = el.value ? '' : 'none'; };
+    el.addEventListener('input', sync);
+    btn.addEventListener('click', () => {
+      el.value = '';
+      sync();
+      el.focus();
+    });
+    clearSyncs.push(sync);
+    sync();
+  });
 load();
 if (location.hash === '#add') setTimeout(()=>openForm(null), 120);
 </script></body></html>
@@ -837,8 +1138,9 @@ class Handler(BaseHTTPRequestHandler):
                           "subs_token=%s; Path=/; Max-Age=2592000; SameSite=Lax"
                           % STATE["token"]))
         if path in ("/", "/index.html"):
+            settings = load_settings()
             page = (PAGE.replace("%%CURRENCY_OPTIONS%%", currency_options())
-                        .replace("%%DEFAULT_CURRENCY%%", S.DEFAULT_CURRENCY))
+                        .replace("%%DEFAULT_CURRENCY%%", settings["currency"]))
             self._send(200, page, "text/html; charset=utf-8", extra)
         elif path == "/api/data":
             self._send(200, json.dumps(build_payload(), ensure_ascii=False), headers=extra)
